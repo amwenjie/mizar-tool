@@ -1,0 +1,6 @@
+{
+    "apps": [
+        { "name": "spa1" },
+        { "name": "spa2", "basePath": "/admin" }
+    ]
+}

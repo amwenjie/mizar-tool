@@ -1,19 +1,11 @@
-// import { getApis } from "@mtime-node-basis/mtfes/server";
-// const apis = getApis(require.context("./api", true));
-
 export default {
-    keywords: "",
-    description: "",
-    favicon: "favicon.ico",
-    styles: [
-        "public/index.css",
-    ],
-    scripts: [
-    ],
-    metas: [
-    ],
-    calcRootFontSize: 1242,
+    keywords: "mizar host demo",
+    description: "multi SPA + remote components host for mizar + alcor 2.1",
+    favicon: "",
+    styles: [],
+    scripts: [],
+    metas: [],
     loading: {
-        showLoading: false
-    }
+        showLoading: false,
+    },
 };

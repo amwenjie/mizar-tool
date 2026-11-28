@@ -1,5 +1,5 @@
 {
-    "name": "mizar-app-template",
+    "name": "mizar-single-demo",
     "port": 8889,
     "cdn": "/",
     "assetsPathPrefix": "static/"

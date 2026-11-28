@@ -1,5 +1,3 @@
-export default function (in_config) {
-    let out_config = {};
-    return out_config;
+export default function serverConfig(inConfig) {
+    return {};
 }
-console.log("******webpack cuz")

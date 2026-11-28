@@ -17,7 +17,6 @@
             "ScriptHost",
         ],
         "importHelpers": true,
-        "downlevelIteration": true,
         "noEmitHelpers": false,
         "removeComments": true,
         "allowJs": true,

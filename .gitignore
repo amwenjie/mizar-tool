@@ -1,9 +1,10 @@
 .history
-*.js.map
+.vscode
+*.log
 build
 dist
 node_modules
-.scannerwork
-logs
 .DS_Store
 */.DS_Store
+.idea
+logs

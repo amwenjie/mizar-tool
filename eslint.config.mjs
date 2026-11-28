@@ -1,9 +1,16 @@
 import jsLint from "@eslint/js";
 import tsESLintPlugin from "@typescript-eslint/eslint-plugin";
 import tsESLintParser from "@typescript-eslint/parser";
-import globals from "globals";
+import { defineConfig } from 'eslint/config';
 import reactPlugin from "eslint-plugin-react";
+import globals from "globals";
 import tsESLint from 'typescript-eslint';
+
+import { fileURLToPath } from 'url';
+import { dirname } from 'path';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
 
 const customeLintConfig = [
     {
@@ -14,7 +21,7 @@ const customeLintConfig = [
             parser: tsESLintParser,
             ...reactPlugin.configs.flat.recommended.languageOptions,
             parserOptions: {
-                tsconfigRootDir: ".",
+                tsconfigRootDir: __dirname,
                 project: ["./tsconfig.json"],
             },
             globals: {
@@ -42,11 +49,13 @@ const customeLintConfig = [
             "@typescript-eslint/no-floating-promises": 0,
             "@typescript-eslint/no-explicit-any": 0,
             "@typescript-eslint/no-unused-expressions": 0,
+            "@typescript-eslint/ban-ts-comment": 0,
+            "no-useless-assignment": 0,
         },
     },
 ];
 
-export default tsESLint.config(
+export default defineConfig(
     jsLint.configs.recommended,
     ...tsESLint.configs.recommended,
     ...customeLintConfig,

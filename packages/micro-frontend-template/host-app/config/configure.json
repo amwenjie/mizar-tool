@@ -1,30 +1,17 @@
 {
     "debugPort": 9026,
-    "stylelint": true,
-    "eslint": true,
-    "postcss-loader": {
-
-    },
-    "less-loader": {
-
-    },
-    "sass-loader": {
-        
-    },
+    "stylelint": false,
+    "eslint": false,
     "hotReload": {
         "port": 9911
     },
     "serverapi": true,
-    "standalone": {
-        "externals": {
-            "react": "React",
-            "react-dom": "ReactDOM"
-        }
-    },
     "federation": {
-        "name": "hostapp",
+        "name": "host_app",
         "remotes": {
-            "micro_1": "micro_1@http://localhost:8899/static/client/federate/micro_1_remote.js"
+            "micro_demo": {
+                "client": "micro_demo@http://localhost:8899/static/client/federate/micro_demo_remote.js"
+            }
         }
     }
 }

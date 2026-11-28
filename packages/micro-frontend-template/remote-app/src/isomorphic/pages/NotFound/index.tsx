@@ -1,11 +1,6 @@
 import React from "react";
+import Page from "../../common/components/Page/index";
 
-export default () => {
-    return (
-        <div style={{
-            fontSize: ".4rem",
-            paddingTop: ".5rem",
-            textAlign: "center",
-        }}>url地址无效</div>
-    );
-};
+export default function NotFound() {
+    return <Page><h1>404</h1></Page>;
+}

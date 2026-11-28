@@ -1,5 +1,5 @@
 {
-    "name": "host-app-template",
+    "name": "host-app-demo",
     "port": 8891,
     "cdn": "/",
     "assetsPathPrefix": "static/"

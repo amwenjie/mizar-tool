@@ -1,38 +1,18 @@
 {
     "debugPort": 9027,
-    "stylelint": true,
-    "eslint": true,
-    "postcss-loader": {
-
-    },
-    "less-loader": {
-
-    },
-    "sass-loader": {
-        
-    },
+    "stylelint": false,
+    "eslint": false,
     "hotReload": {
         "port": 9912
     },
     "serverapi": true,
-    "standalone": {
-        "externals": {
-            "react": "React",
-            "react-dom": "ReactDOM"
-        }
-    },
     "federation": {
-        "name": "micro_1",
-        "filename": "micro_1_remote.js",
+        "name": "micro_demo",
+        "filename": "micro_demo_remote.js",
+        "contractVersion": "1.0.0",
         "exposes": {
             "./counting": "./src/isomorphic/common/components/Counting",
-            "./PageA": "./src/isomorphic/pages/ArticleDetail",
-            "./PageB": "./src/isomorphic/pages/NotFound"
-        },
-        "shared": [
-            {
-            "react": "~18.3.1",
-            "react-dom": "~18.3.1"
-        }]
+            "./globalTip": "./src/isomorphic/common/components/GlobalTip"
+        }
     }
 }

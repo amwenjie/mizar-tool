@@ -1,4 +1,4 @@
-import { execSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import chokidar from "chokidar";
 import { cyan, red } from "colorette";
 import Logger from "../libs/Logger.js";
@@ -13,15 +13,22 @@ export class ShellTask extends TaskBase {
     }
 
     private exec(cli): void|Error {
-        try {
-            const output = execSync(cli, {
-                cwd: this.rootPath,
-            });
-            log.info(cyan(this.getCmdName()), "output", output.toString());
-        } catch (error) {
-            log.error(red(`${cyan(this.getCmdName())} stdout: ${error.stdout.toString()}`));
-            // log.error(red(`${cyan(this.getCmdName())} stderr: ${error.stderr.toString()}`));
-            const msg = cyan(this.getCmdName()) + " 执行失败,请检查代码或命令:" + cli;
+        // Use inherited stdio instead of execSync: piping the child's output
+        // buffers everything, deadlocks on large output and fails in
+        // restricted environments (e.g. sandboxes that forbid pipe creation).
+        const result = spawnSync(cli, {
+            cwd: this.rootPath,
+            shell: true,
+            stdio: "inherit",
+        });
+        if (result.error) {
+            log.error(red(`${cyan(this.getCmdName())} spawn error: ${result.error.message}`));
+            throw new Error(cyan(this.getCmdName()) + " 无法执行命令:" + cli);
+        }
+        if (typeof result.status === "number" && result.status !== 0) {
+            const msg = cyan(this.getCmdName())
+                + ` 执行失败(exit ${result.status}),请检查代码或命令:` + cli;
+            log.error(red(msg));
             throw new Error(msg);
         }
     }

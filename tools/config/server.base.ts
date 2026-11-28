@@ -39,6 +39,9 @@ export default function serverBase(isDebugMode: boolean, isHotReload = false): C
                 importType: "module",
                 allowlist: [
                     /^mizar/,
+                    // ServerPack aliases this to mizar's suspending server shim;
+                    // it must not be externalized as the browser package.
+                    /^@loadable\/component$/,
                 ],
             }),
         ],
@@ -58,7 +61,11 @@ export default function serverBase(isDebugMode: boolean, isHotReload = false): C
         },
         target: "es2020",
         optimization: {
-            emitOnErrors: false
+            emitOnErrors: false,
+            // Server artifacts are read from local disk. Minifying them costs
+            // build time (linear in bundle size) and destroys stack traces for
+            // no runtime benefit.
+            minimize: false,
         },
     });
 }

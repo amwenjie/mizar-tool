@@ -1,24 +1,17 @@
 import WebServer from "mizar/server/index";
 import { bootstrap } from "mizar/server/bootstrap";
-import clientRouter from "../isomorphic/routers/index";
+import spa1Router from "../isomorphic/routers/spa1";
+import spa2Router from "../isomorphic/routers/spa2";
 import meta from "./meta";
 
 (async () => {
-    
     try {
-        const s = new WebServer({
-            secureHeaderOptions: {
-                contentSecurityPolicy: {
-                    directives: {
-                        connectSrc: ["'self'", "ws://localhost:9911"],
-                        scriptSrc: ["localhost:8899"],
-                        styleSrc: ["'self'", "localhost:8899"],
-                    },
-                },
-            }
-        })
-        await bootstrap(s)(clientRouter, meta);
-    } catch (e) {
-        console.log("启动错误", e);
+        const server = new WebServer({ compress: true });
+        await bootstrap(server)([
+            { name: "spa1", router: spa1Router },
+            { name: "spa2", router: spa2Router },
+        ], meta);
+    } catch (error) {
+        console.error("host server start error", error);
     }
 })();

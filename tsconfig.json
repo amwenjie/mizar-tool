@@ -13,7 +13,7 @@
         "removeComments": true,
         "noEmitHelpers": false,
         "allowJs": false,
-        "rootDir": ".",
+        "rootDir": "./",
         "outDir": "./dist",
         "pretty": false,
         "module": "NodeNext",

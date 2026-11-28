@@ -13,9 +13,11 @@ import { IsomorphicPack } from "./task/IsomorphicPack.js";
 import { ModuleFederatePack } from "./task/ModuleFederatePack.js";
 import { PackageInfo } from "./task/PackageInfo.js";
 import { PublishTask } from "./task/PublishTask.js";
+import { RemoteServerPack } from "./task/RemoteServerPack.js";
 import { ServerApiPack } from "./task/ServerApiPack.js";
 import { ServerPack } from "./task/ServerPack.js";
 import { StandalonePack } from "./task/StandalonePack.js";
+import { TypeCheckTask } from "./task/TypeCheckTask.js";
 import { cliArgv } from "./interface.js";
 
 const log = Logger("ProjectBuild");
@@ -37,6 +39,7 @@ export class ProjectBuild {
             }
         } catch (e) {
             log.error(red("ProjectBuild error: "), e);
+            process.exitCode = 1;
         }
     }
 
@@ -77,6 +80,8 @@ export class ProjectBuild {
         const task = new HelperTask();
         task.setDebugMode(this.isDebugMode);
         task.start();
+        let typeCheck: Promise<void> | null = null;
+        let typeCheckError: unknown = null;
         try {
             // 1 clean
             await task.cleanAsync();
@@ -89,6 +94,15 @@ export class ProjectBuild {
                 const copyTask = new CopyTask("./config", "./config");
                 copyTask.setDebugMode(this.isDebugMode);
                 await copyTask.run();
+                // Type checking runs once, in parallel with the compilations.
+                // ts-loader is transpileOnly in every compiler.
+                typeCheck = new TypeCheckTask()
+                    .setDebugMode(this.isDebugMode)
+                    .setWatchMode(this.isWatchMode)
+                    .run()
+                    .catch((error) => {
+                        typeCheckError = error;
+                    });
                 // 2. 编译./src/isomorphic 代码
                 const isomorphicClientPack = new IsomorphicPack();
                 isomorphicClientPack
@@ -118,7 +132,14 @@ export class ProjectBuild {
                         .setDebugMode(this.isDebugMode)
                         .setWatchMode(this.isWatchMode)
                     await moduleFederatePack.run();
+
+                    // M1: generate the bundled remote server entry + manifest
+                    // from exposes. The client manifest section is produced by
+                    // ModuleFederatePack; this task adds the server section.
+                    const remoteServerPack = new RemoteServerPack();
+                    await remoteServerPack.run();
                 }
+
                 if (fs.existsSync(path.resolve("./src/server"))) {
                     // 5. 编译./src/server 服务端代码
                     const serverPack = new ServerPack();
@@ -144,6 +165,12 @@ export class ProjectBuild {
                 }
             } else if (this.isOnlyStandalone) {
                 throw new Error("the value of 'standalone' field must be an object in ./config/configure.json while build with --ost argument")
+            }
+            if (typeCheck) {
+                await typeCheck;
+                if (typeCheckError) {
+                    throw typeCheckError;
+                }
             }
             console.log(green("build success"));
         } catch (e) {

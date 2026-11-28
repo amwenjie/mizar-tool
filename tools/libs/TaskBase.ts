@@ -16,7 +16,7 @@ export class TaskBase {
     protected src: string;
     protected dist: string;
     protected state = false;
-    protected cmdName: string;
+    protected cmdName: string = '';
 
     constructor(name: string) {
         this.taskName = name;
@@ -70,9 +70,14 @@ export class TaskBase {
             const compileArgs = [...args];
             await this.compile(...compileArgs);
             spinner && spinner.succeed(`${this.getCmdName()} compile task done.\r\n`);
-        } catch (e) {
+        } catch (e: any) {
             spinner && spinner.fail(`${this.getCmdName()} compile task ${red("fail")}.\r\n`);
             log.error(red(`${cyan(this.getCmdName())}  error: ${e.message}\r\n`), e);
+            // In a one-shot build a failed task must fail the build; in watch
+            // mode keep the process alive so the next change can recover.
+            if (!this.isWatchMode) {
+                throw e;
+            }
         }
     }
 }

@@ -1,7 +1,7 @@
-import { cyan, green } from "colorette";
+import { cyan } from "colorette";
+import fs from "fs-extra";
 import path from "node:path";
 import type { Configuration } from "webpack";
-import sharePlugin from "../config/share.plugin.js";
 import {
     type webpackPluginsType,
     type webpackRulesType,
@@ -16,6 +16,7 @@ import getGlobalConfig, {
 import Logger from "../libs/Logger.js";
 import { shouldSourceModuled, } from "../libs/Utils.js";
 import { WebpackTaskBase } from "../libs/WebpackTaskBase.js";
+import { getConnectInjectRule } from "../config/connect-inject.js";
 import { HelperTask } from "./HelperTask.js";
 import RunServer from "./RunServer.js";
 const log = Logger("ServerPack");
@@ -34,12 +35,12 @@ export class ServerPack extends WebpackTaskBase {
     }
 
     private getPlugins(): webpackPluginsType[] {
-        const plugins: webpackPluginsType[] = [];
-        plugins.push(...sharePlugin.remoteMfPlugin);
-        return plugins;
+        // Pages that use loadable(() => import(...)) are emitted as server
+        // chunks and loaded on demand; no maxChunks:1 any more.
+        return [];
     }
     
-    private getCssLoaders(isDebugMode: boolean, extraLoaders = []): webpackRulesType[] {
+    private getCssLoaders(isDebugMode: boolean, extraLoaders: any[] = []): webpackRulesType[] {
         const loaders: webpackRulesType[] = [];
         let localIdentName = prodLocalIdentName;
         let sourceMap = false;
@@ -81,11 +82,7 @@ export class ServerPack extends WebpackTaskBase {
 
     private getRules(isDebugMode: boolean): webpackRulesType[] {
         const rules: webpackRulesType[] = [];
-        rules.push({
-            exclude: /\.d\.ts$/i,
-            test: /[\\/]src[\\/]isomorphic[\\/].+[\\/][A-Z][^\\/]+[\\/]index\.tsx?$/,
-            loader: "connect-param-inject-loader",
-        });
+        rules.push(getConnectInjectRule());
         rules.push({
             test: /\.css$/i,
             use: this.getCssLoaders(isDebugMode),
@@ -123,12 +120,14 @@ export class ServerPack extends WebpackTaskBase {
         });
         rules.push({
             test: /\.(ico|jpg|jpeg|png|gif|eot|otf|webp|svg|ttf|woff|woff2)(\?.*)?$/i,
-            type: "asset",
+            // asset/resource + emit:false: the file already exists in the
+            // client build, SSR only needs the browser URL. publicPath makes
+            // that URL point at the client asset root (CDN when configured).
+            type: "asset/resource",
             generator: {
-                filename: path.resolve(
-                    getGlobalConfig().clientOutput,
-                    assetModuleFilename,
-                ),
+                filename: assetModuleFilename,
+                publicPath: ConfigHelper.getClientPublicPath(this.isDebugMode),
+                emit: false,
             },
         });
         return rules;
@@ -159,7 +158,16 @@ export class ServerPack extends WebpackTaskBase {
     protected async compile(): Promise<void|Error> {
         log.info("->", cyan(this.getCmdName()), HelperTask.taking());
         const config: Configuration = {
-            entry: { "index": this.src, },
+            entry: { "index": this.src },
+            resolve: {
+                alias: {
+                    // Server pages are split into chunks; @loadable's requireSync
+                    // cannot resolve a nested loadable that has not been loaded
+                    // yet. mizar's shim suspends on requireAsync instead and
+                    // registers the client chunk with the request's extractor.
+                    "@loadable/component": "mizar/server/libs/serverLoadable",
+                },
+            },
             module: {
                 parser: {
                     javascript: {
@@ -171,10 +179,15 @@ export class ServerPack extends WebpackTaskBase {
             name: this.taskName,
             output: {
                 path: this.dist,
+                chunkFilename: "server-chunks/[name]_[contenthash:8].js",
+                chunkFormat: "module",
             },
             plugins: this.getPlugins(),
+            optimization: {
+                splitChunks: false,
+                minimize: false,
+            },
         };
-        log.info("ServerPack.pack", { config: JSON.stringify(config) });
         await super.compile(config);
     }
     

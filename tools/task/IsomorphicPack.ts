@@ -8,6 +8,7 @@ import TerserJSPlugin from "terser-webpack-plugin";
 import type { Configuration } from "webpack";
 import { BundleAnalyzerPlugin } from "webpack-bundle-analyzer";
 import { merge } from "webpack-merge";
+import { getLintPlugins } from "../config/base.js";
 import clientBase from "../config/client.base.js";
 import sharePlugin from "../config/share.plugin.js";
 import type { webpackPluginsType } from "../interface.js";
@@ -28,6 +29,81 @@ export class IsomorphicPack extends WebpackTaskBase {
         this.globalConfig = getGlobalConfig();
         this.src = path.resolve(`${this.rootPath}${this.clientEntrySrc}`);
         this.dist = path.resolve(`${this.rootPath}${this.globalConfig.clientOutput}`);
+    }
+
+    private getAppsConfig(): any[] {
+        const appsFile = path.resolve(this.rootPath, "config/apps.json");
+        if (!fs.existsSync(appsFile)) {
+            return [];
+        }
+        try {
+            const raw = fs.readJSONSync(appsFile);
+            const apps = Array.isArray(raw) ? raw : raw.apps;
+            return Array.isArray(apps) ? apps : [];
+        } catch (e) {
+            log.warn("read config/apps.json failed", e);
+            return [];
+        }
+    }
+
+    /**
+     * Each .ts/.tsx file directly under src/isomorphic is an SPA entry; the file
+     * basename is the app/entry name. Subdirectories (pages, routers, common…)
+     * are never entries, so the old src/isomorphic/apps/<app>/index.ts convention
+     * and the entryFile config are no longer needed.
+     */
+    private getIsomorphicEntryFiles(): Record<string, string> {
+        const dir = path.resolve(this.rootPath, "src/isomorphic");
+        const files: Record<string, string> = {};
+        if (!fs.existsSync(dir)) {
+            return files;
+        }
+        for (const name of fs.readdirSync(dir)) {
+            const file = path.join(dir, name);
+            if (!fs.statSync(file).isFile()) {
+                continue;
+            }
+            if (!/\.(ts|tsx)$/i.test(name) || /\.d\.ts$/i.test(name)) {
+                continue;
+            }
+            files[name.replace(/\.(ts|tsx)$/i, "")] = file;
+        }
+        return files;
+    }
+
+    private getEntries(): Record<string, string | string[]> {
+        // No generated module is prepended: remotes are resolved at runtime
+        // from window.__REMOTES__ by RemoteBoundary, so an app entry is exactly
+        // the user's src/isomorphic/<app>.ts(x).
+        const files = this.getIsomorphicEntryFiles();
+        const appByName = new Map<string, any>();
+        for (const app of this.getAppsConfig()) {
+            if (app && app.name) {
+                appByName.set(app.name, app);
+            }
+        }
+        const entries: Record<string, string | string[]> = {};
+        for (const [name, file] of Object.entries(files)) {
+            const app = appByName.get(name);
+            // Explicitly server-only apps get no browser entry.
+            if (app && app.client === false) {
+                continue;
+            }
+            entries[name] = file;
+        }
+        for (const [name, app] of appByName.entries()) {
+            if (app.client === false) {
+                continue;
+            }
+            if (!files[name]) {
+                log.warn(`app "${name}" has no entry file: expected src/isomorphic/${name}.ts(x)`);
+            }
+        }
+        if (Object.keys(entries).length === 0) {
+            log.warn("no entry found: put each SPA entry as src/isomorphic/<app>.ts(x)");
+        }
+        log.info("IsomorphicPack.entries", entries);
+        return entries;
     }
 
     private getOptimization() {
@@ -96,7 +172,9 @@ export class IsomorphicPack extends WebpackTaskBase {
         plugins.push(new LoadablePlugin({
             filename: `${relativePath}/loadable-stats.json`,
             writeToDisk: true,
-        }));
+        }) as webpackPluginsType);
+        // Lint runs exactly once per build, on the client compilation.
+        plugins.push(...getLintPlugins(this.isDebugMode));
         if (this.isAnalyzMode) {
             plugins.push(new BundleAnalyzerPlugin({
                 analyzerMode: this.isDebugMode ? "server" : "disabled",
@@ -110,16 +188,10 @@ export class IsomorphicPack extends WebpackTaskBase {
     protected async compile(): Promise<void | Error> {
         log.info("->", "IsomorphicPack", HelperTask.taking());
         const config: Configuration = {
-            entry: {
-                "index": this.src,
-            },
+            entry: this.getEntries(),
             output: {
                 chunkFilename: this.isDebugMode ? "[name]_chunk.js" : "[name]_[contenthash:8].js",
-                publicPath: [
-                    this.isDebugMode ? "/" : ConfigHelper.getCDN(),
-                    this.globalConfig.publicPath,
-                    "client/"
-                ].join(""),
+                publicPath: ConfigHelper.getClientPublicPath(this.isDebugMode),
                 filename: this.isDebugMode ? "[name]_bundle.js" : "[name]_[contenthash:8].js",
                 path: this.dist,
                 assetModuleFilename,
@@ -129,10 +201,11 @@ export class IsomorphicPack extends WebpackTaskBase {
             optimization: this.getOptimization() as object,
         };
         if (this.isHotReload) {
+            // @ts-ignore
             config.devServer = ConfigHelper.get("hotReload", {});
         }
-        log.info("pack", { config: JSON.stringify(config) });
         await super.compile(config);
+        log.info("IsomorphicPack done");
     }
 
     // protected getCompileConfig(conf: Configuration): Configuration {

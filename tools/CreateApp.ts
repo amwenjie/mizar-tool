@@ -25,7 +25,7 @@ let projectName;
 
 function getDependencies() {
     return Object.keys({
-        "mizar": "~1.1.2",
+        "mizar": "~2.1.0",
         "react": "~18.3.1",
         "react-dom": "~18.3.1",
         "react-redux": "~9.1.2",
@@ -131,8 +131,8 @@ function init() {
                 return null;
             }
         })
-        .then((latest: string) => {
-            if (latest && semver.lt(packageJson.version, latest)) {
+        .then((latest) => {
+            if (latest && semver.lt(packageJson.version, latest as string)) {
                 console.log();
                 log.error(
                     yellow(
@@ -400,7 +400,7 @@ function run(
 
 function checkNpmVersion() {
     let hasMinNpm = false;
-    let npmVersion = null;
+    let npmVersion = '';
     try {
         npmVersion = execSync('npm --version').toString().trim();
         hasMinNpm = semver.gte(npmVersion, '6.0.0');
@@ -418,7 +418,7 @@ function checkYarnVersion() {
     const maxYarnPnp = '2.0.0';
     let hasMinYarnPnp = false;
     let hasMaxYarnPnp = false;
-    let yarnVersion = null;
+    let yarnVersion = '';
     try {
         yarnVersion = execSync('yarnpkg --version').toString().trim();
         if (semver.valid(yarnVersion)) {
@@ -431,8 +431,8 @@ function checkYarnVersion() {
             const trimmedYarnVersionMatch = /^(.+?)[-+].+$/.exec(yarnVersion);
             if (trimmedYarnVersionMatch) {
                 const trimmedYarnVersion = trimmedYarnVersionMatch.pop();
-                hasMinYarnPnp = semver.gte(trimmedYarnVersion, minYarnPnp);
-                hasMaxYarnPnp = semver.lt(trimmedYarnVersion, maxYarnPnp);
+                hasMinYarnPnp = semver.gte(trimmedYarnVersion as string, minYarnPnp);
+                hasMaxYarnPnp = semver.lt(trimmedYarnVersion as string, maxYarnPnp);
             }
         }
     } catch {
@@ -575,7 +575,7 @@ function getProxy() {
 // See https://github.com/facebook/create-react-app/pull/3355
 function checkThatNpmCanReadCwd() {
     const cwd = process.cwd();
-    let childOutput = null;
+    let childOutput = '';
     try {
         // Note: intentionally using spawn over exec since
         // the problem doesn't reproduce otherwise.

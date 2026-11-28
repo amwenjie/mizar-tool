@@ -48,7 +48,7 @@ export default async function RunServer(serverPath: string, debug: number, cb: (
             log.warn("server 进程即将 退出并重启...");
             server.kill("SIGINT");
         }
-        const params = [];
+        const params: string[] = [];
         if (debug > 0) {
             params.push("--inspect=" + debug);
         }

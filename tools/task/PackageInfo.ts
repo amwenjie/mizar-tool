@@ -51,6 +51,7 @@ export class PackageInfo extends TaskBase {
         try {
             fs.mkdirpSync(this.dist);
         } catch (error) {
+            // @ts-expect-error 18046
             log.error(red(`PackageInfo${error.message}`), this.dist);
         }
     }

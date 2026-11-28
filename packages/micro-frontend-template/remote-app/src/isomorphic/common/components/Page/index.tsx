@@ -1,9 +1,5 @@
 import React from "react";
 
-export default (props) => {
-    return (
-        <div>
-            {props && props.children}
-        </div>
-    );
-};
+export default function Page(props) {
+    return <div>{props.children}</div>;
+}

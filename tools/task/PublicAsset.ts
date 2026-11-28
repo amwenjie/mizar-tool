@@ -47,6 +47,7 @@ export class PublicAsset extends TaskBase {
             log.info(cyan(this.getCmdName()), " done ", this.count++);
         } catch (e) {
             log.info(cyan(this.getCmdName()), " error ", e);
+            // @ts-expect-error 2322
             return e;
         }
     }

@@ -1,28 +1,30 @@
-import loadable, { DefaultComponent, LoadableComponent } from '@loadable/component';
-import React, { ReactNode } from "react";
+import loadable from "@loadable/component";
+import React from "react";
+import Home from "../pages/Home/index";
 import NotFound from "../pages/NotFound/index";
-import ArticleDetail from "../pages/ArticleDetail/index";
-import VideoDetail from "../pages/VideoDetail/index";
-import Component from 'mizar/iso/Component';
 
-const AsyncCom = loadable(() => import("../pages/VideoDetail/index"));
-const pageRouter = [
+const AsyncLazyPage = loadable(() => import("../pages/LazyPage/index"));
+
+/**
+ * 单 SPA 路由示例：
+ * - 首页有页面 getInitialData / reducer；
+ * - LazyPage 按需加载；
+ * - NotFound 是 app 内 404。
+ */
+export default [
     {
-        path: "/detail/iso/:id",
-        element: <AsyncCom />,
+        path: "/",
+        element: <Home />,
+        name: "Home",
     },
     {
-        path: "/detail/article/:id",
-        element: <ArticleDetail />,
-    },
-    {
-        path: "/detail/video/:id",
-        element: <AsyncCom />,
+        path: "/lazy",
+        element: <AsyncLazyPage />,
+        name: "LazyPage",
     },
     {
         path: "*",
         element: <NotFound />,
-    }
+        name: "NotFound",
+    },
 ];
-
-export default pageRouter;

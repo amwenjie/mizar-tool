@@ -47,7 +47,7 @@ class PackageBuild {
                 .setWatchMode(this.isWatchMode)
                 .setDebugMode(this.isDebugMode);
             await shellTask.run("tsc", "-p");
-            const shouldStandaloneBuild = ConfigHelper.get("standalone", false);
+            const shouldStandaloneBuild = ConfigHelper.get("standalone", false) as boolean;
             if (shouldStandaloneBuild) {
                 const standalonePack = new StandalonePack();
                 standalonePack
@@ -62,6 +62,7 @@ class PackageBuild {
             }
         } catch (e) {
             log.error(red("PackageBuild has error: "), e);
+            process.exitCode = 1;
         }
         task.end();
     }

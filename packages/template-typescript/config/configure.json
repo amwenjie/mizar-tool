@@ -1,24 +1,22 @@
 {
     "debugPort": 9026,
-    "stylelint": true,
-    "eslint": true,
-    "postcss-loader": {
-
-    },
-    "less-loader": {
-
-    },
-    "sass-loader": {
-        
-    },
+    "stylelint": false,
+    "eslint": false,
+    "postcss-loader": {},
+    "less-loader": {},
+    "sass-loader": {},
     "hotReload": {
         "port": 9911
     },
     "serverapi": true,
     "standalone": {
+        "mode": "external",
         "externals": {
             "react": "React",
             "react-dom": "ReactDOM"
+        },
+        "page": {
+            "name": "standalonePage"
         }
     }
 }

@@ -50,20 +50,25 @@ export = StyleModule;`;
     return "";
 }
 export default function loader(source) {
+    // @ts-expect-error 2683
     const callback = this.async();
+    // @ts-expect-error 2683
     if (/[\\/]node_modules[\\/]/i.test(this.resourcePath)) {
         callback(null, source);
         return;
     }
-    try {
-        const icontent = generateInterface(source);
-        if (icontent) {
-            const typingFilePath = getTypingFilePath(this.resourcePath);
-            fs.writeFile(typingFilePath, icontent, { encoding: "utf8" });
+    const icontent = generateInterface(source);
+    if (icontent) {
+        // @ts-expect-error 2683
+        const typingFilePath = getTypingFilePath(this.resourcePath);
+        if (!fs.existsSync(typingFilePath)) {
+            try {
+                fs.writeFileSync(typingFilePath, icontent, { encoding: "utf8" });
+            } catch (e) {
+                callback(e, source);
+                return;
+            }
         }
-        callback(null, source);
     }
-    catch (e) {
-        callback(e, "");
-    }
+    callback(null, source);
 }

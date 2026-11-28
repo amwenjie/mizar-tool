@@ -10,10 +10,13 @@ import {
 } from "../interface.js";
 import ConfigHelper from "../libs/ConfigHelper.js";
 import { devLocalIdentName, prodLocalIdentName } from "../libs/getGlobalConfig.js";
+import SecretScanPlugin from "../libs/plugins/secret-scan-plugin/index.js";
+import ServerOnlyImportPlugin from "../libs/plugins/server-only-import-plugin/index.js";
 import { getCssModuleMode, shouldSourceModuled, } from "../libs/Utils.js";
 import base from "./base.js";
+import { getConnectInjectRule } from "./connect-inject.js";
 
-function getCssLoaders(isDebugMode: boolean, extraLoaders = []): webpackRulesType[] {
+function getCssLoaders(isDebugMode: boolean, extraLoaders: any[] = []): webpackRulesType[] {
     const loaders: webpackRulesType[] = [{
         loader: "css-module-typing-loader",
     }, {
@@ -60,11 +63,7 @@ function getCssLoaders(isDebugMode: boolean, extraLoaders = []): webpackRulesTyp
 function getRules(isDebugMode: boolean): webpackRulesType[] {
     const rules: webpackRulesType[] = [];
 
-    rules.push({
-        exclude: /\.d\.ts$/i,
-        test: /[\\/]src[\\/]isomorphic[\\/].+[\\/][A-Z][^\\/]+[\\/]index\.tsx?$/,
-        loader: "connect-param-inject-loader",
-    });
+    rules.push(getConnectInjectRule());
     // if (isDebugMode) {
     //     rules.push({
     //         test: /\.(?:css|less|s[ac]ss)$/i,
@@ -109,7 +108,10 @@ function getRules(isDebugMode: boolean): webpackRulesType[] {
     });
     rules.push({
         test: /\.(ico|jpg|jpeg|png|gif|eot|otf|webp|svg|ttf|woff|woff2|swf)(\?.*)?$/i,
-        type: "asset",
+        // asset/resource (not "asset") so a file always becomes a URL: SSR and
+        // hydration must render the same src for small images too, otherwise
+        // the client would inline a data URI where the server emitted a URL.
+        type: "asset/resource",
     });
     return rules;
 }
@@ -121,6 +123,14 @@ function getPlugins(isDebugMode: boolean): webpackPluginsType[] {
         IS_DEBUG_MODE: JSON.stringify(!!isDebugMode),
     };
     plugins.push(new webpack.DefinePlugin(defineOption));
+    plugins.push(new ServerOnlyImportPlugin());
+    // secrets must never reach a browser bundle
+    const secretScanConfig = ConfigHelper.get("secretScan", true);
+    if (secretScanConfig !== false) {
+        plugins.push(new SecretScanPlugin(
+            typeof secretScanConfig === "object" ? secretScanConfig : {},
+        ));
+    }
     return plugins;
 }
 
@@ -128,8 +138,19 @@ export default function clientBase(isDebugMode: boolean, isHotReload = false): C
     const idMode = isDebugMode ? "named" : "deterministic";
     return merge(base(isDebugMode), {
         externals: [({ context, request }, callback) => {
-            const isExternal = /[\\/]server[\\/]/i.test(request);
-            if (isExternal || request === "node-mocks-http") {
+            const isServerRequest = /[\\/]server[\\/]/i.test(request);
+            const fromMizarRuntime = /[\\/]node_modules[\\/]mizar[\\/]/i.test(context || "");
+            const isAppServerImport = isServerRequest && !fromMizarRuntime;
+            const isServerConfigImport = /[\\/]config[\\/](?:app|apps|configure)\.json$/i.test(request);
+            if (isAppServerImport || isServerConfigImport) {
+                throw new Error(
+                    `[client-externals] client bundle must not import server-only module: ${request} ` +
+                    `(from ${context}). Move it to src/server or use a server-only app/router.`,
+                );
+            }
+            // mizar's own isomorphic fetch.ts intentionally references server
+            // helpers; they are replaced with an empty module on the client.
+            if ((isServerRequest && fromMizarRuntime) || request === "node-mocks-http") {
                 callback(null, "''");
             } else {
                 callback();

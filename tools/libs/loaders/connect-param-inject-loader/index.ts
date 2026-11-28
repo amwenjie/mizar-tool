@@ -3,13 +3,17 @@ import path from "node:path";
 import { green, red, yellow } from "colorette";
 
 export default function loader(source) {
+    // @ts-expect-error 2683
     const callback = this.async();
+    // @ts-expect-error 2683
     const sourcePath = this.resourcePath;
     if (
         /[\\/]src[\\/]isomorphic[\\/].+[\\/][A-Z][^\\/]+[\\/]index\.tsx?$/.test(sourcePath)
         // || proceed.indexOf(sourcePath) > -1
     ) {
-        const outterReg = /\bconnect\s*\(.*?\)\s*\((.+?)\)(?:$|;)/;
+        // `connectGlobal()` is the cross-page variant; it takes the same
+        // (component, reducer, reducerName, subComponents) enhancer arguments.
+        const outterReg = /\b(?:connectGlobal|connect)\s*\(.*?\)\s*\((.+?)\)(?:$|;)/;
         const outterMatched = outterReg.exec(source);
         // 先取出connect(xxxxx)(bbbbbbbbbbb)的bbbbbbbbb部分
         if (outterMatched) {
@@ -35,6 +39,13 @@ export default function loader(source) {
             const parsedPathObj = path.parse(sourcePath);
             const basenameArr = parsedPathObj.dir.split(path.sep);
             const componentName = basenameArr[basenameArr.length - 1];
+            // Pages under src/isomorphic/apps/<app>/ get an app-prefixed reducer
+            // name so two apps can own pages with the same directory name.
+            // Shared pages (src/isomorphic/pages) keep the historical name.
+            const appMatch = sourcePath.match(/[\\/]src[\\/]isomorphic[\\/]apps[\\/]([^\\/]+)[\\/]/i);
+            const injectedReducerName = appMatch
+                ? `${appMatch[1]}.${componentName}`
+                : componentName;
             let emsg: string;
             let injectedReducerImport: string = "";
             if (shouldInjectReducer) {
@@ -61,7 +72,7 @@ export default function loader(source) {
                 }
             }
             if (shouldInjectReducerName) {
-                paramArr[2] = `"${componentName}"`;
+                paramArr[2] = `"${injectedReducerName}"`;
             }
 
             if (shouldInjectReducer || shouldInjectReducerName) {

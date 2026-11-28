@@ -1,6 +1,5 @@
-import { execSync } from "child_process";
+import { createRequire } from "node:module";
 import { cyan, green, red, yellow } from "colorette";
-import Notifier from "node-notifier";
 import yargs  from "yargs";
 import { hideBin } from "yargs/helpers";
 import { cliArgv } from "../interface.js";
@@ -38,13 +37,35 @@ export class HelperTask extends TaskBase {
     public startDateTime;
     public endDateTime;
 
+    /**
+     * Version banner. Resolved without spawning child processes: an extra
+     * `execSync` here buffers output, slows every build down and breaks in
+     * environments where child pipes are unavailable.
+     */
     public showVersion(): HelperTask {
         log.info("->", "showVersion",
-            "node@" + execSync("node -v").toString().replace(/\r|\n/g, ""),
-            "npm@v" + execSync("npm -v").toString().replace(/\r|\n/g, ""),
-            "typescipt@" + execSync("tsc -v").toString().replace(/\r|\n/g, ""),
+            "node@" + process.version,
+            "npm@" + HelperTask.getNpmVersion(),
+            "typescript@" + HelperTask.getTypescriptVersion(),
         );
         return this;
+    }
+
+    private static getNpmVersion(): string {
+        // npm exports its own version in the user agent when running a script.
+        const userAgent = process.env.npm_config_user_agent || "";
+        const matched = /npm\/([^\s]+)/.exec(userAgent);
+        return matched ? matched[1] : "unknown";
+    }
+
+    private static getTypescriptVersion(): string {
+        try {
+            const require = createRequire(import.meta.url);
+            const packageJsonPath = require.resolve("typescript/package.json");
+            return require(packageJsonPath).version;
+        } catch {
+            return "unknown";
+        }
     }
 
     public async sendMessage(titleStr: string, messageStr: string): Promise<void> {
@@ -56,14 +77,15 @@ export class HelperTask extends TaskBase {
             logMethod = "warn";
         }
         log[logMethod](cyan(titleStr), logColorMap[logMethod](messageStr));
-        if (argv["notify"]) {
-            Notifier.notify({
-                message: messageStr.slice(0, 100),
-                title: titleStr,
-                wait: false,
-                timeout: 3,
-            });
-        }
+        // TODO
+        // if (argv["notify"]) {
+        //     Notifier.notify({
+        //         message: messageStr.slice(0, 100),
+        //         title: titleStr,
+        //         wait: false,
+        //         timeout: 3,
+        //     });
+        // }
         Promise.resolve();
     }
 

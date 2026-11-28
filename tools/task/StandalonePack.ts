@@ -11,14 +11,16 @@ import type {
     EntryObject,
 } from "webpack";
 import { BundleAnalyzerPlugin } from "webpack-bundle-analyzer";
-import sharePlugin from "../config/share.plugin.js";
 import type { webpackPluginsType } from "../interface.js";
 import ConfigHelper from "../libs/ConfigHelper.js";
 import getGlobalConfig, { type IGlobalConfig } from "../libs/getGlobalConfig.js";
+import StandaloneManifestPlugin from "../libs/plugins/standalone-manifest-plugin/index.js";
 import Logger from "../libs/Logger.js";
 import { checkIsLegalIdentifier } from "../libs/Utils.js";
 import { WebpackTaskBase } from "../libs/WebpackTaskBase.js";
 import { HelperTask } from "./HelperTask.js";
+
+export type StandaloneMode = "external" | "independent" | "shared";
 
 export interface IPartialConf {
     entry: EntryObject;
@@ -31,6 +33,7 @@ export interface IPartialConf {
 }
 
 const log = Logger("StandalonePack");
+const RESERVED_STANDALONE_KEYS = new Set(["mode", "externals", "shared"]);
 
 export class StandalonePack extends WebpackTaskBase {
     private globalConfig: IGlobalConfig;
@@ -42,32 +45,69 @@ export class StandalonePack extends WebpackTaskBase {
         this.dist = path.resolve(`${this.rootPath}${this.globalConfig.staticOutput}/standalone`);
     }
 
-    private scan(): Promise<EntryObject> {
+    private getStandaloneConfig(): any {
+        return ConfigHelper.get("standalone", false);
+    }
+
+    private getMode(config: any): StandaloneMode {
+        const explicit = config && typeof config === "object" ? config.mode : undefined;
+        if (explicit) {
+            if (explicit !== "external" && explicit !== "independent" && explicit !== "shared") {
+                throw new Error(`standalone.mode must be external | independent | shared, got: ${explicit}`);
+            }
+            return explicit;
+        }
+        return config.externals ? "external" : "independent";
+    }
+
+    private sanitizeExportName(raw: string): string {
+        let name = raw.replace(/[^A-Za-z0-9_$]/g, "_");
+        if (!/^[A-Za-z_$]/.test(name)) {
+            name = `_${name}`;
+        }
+        return name;
+    }
+
+    private getDefaultExportName(entryKey: string): string {
+        const pkgName = ConfigHelper.getPackageName() || "standalone";
+        return this.sanitizeExportName(`${pkgName}_${entryKey}`);
+    }
+
+    private scan(mode: StandaloneMode, config: any): Promise<EntryObject> {
         return new Promise((resolve, reject) => {
-            const dependOn = ["react", "react-dom"];
-            const entries: EntryObject = {
-                "polyfill-react": {
-                    import: dependOn,
-                },
-            };
+            const entries: EntryObject = {};
+            if (mode === "shared") {
+                const shared = config.shared;
+                if (!Array.isArray(shared) || shared.length === 0) {
+                    reject(new Error("standalone.mode=shared requires a non-empty standalone.shared array"));
+                    return;
+                }
+                entries["shared"] = {
+                    import: shared,
+                };
+            }
             if (!fs.existsSync(this.src)) {
                 log.warn(yellow(`standalone pack build 入口目录不存在：, ${this.src}`));
-                resolve({});
+                resolve(entries);
                 return;
             }
             const walk = klaw(this.src);
             walk.on("data", (state) => {
                 const src = state.path;
                 const isFile = state.stats.isFile();
-                if (isFile && /\.ts$|\.tsx$|\.js$/i.test(src)) {
+                if (isFile && /\.tsx?$|\.js$/i.test(src)) {
                     const entryKey = src.replace(path.resolve(this.src), "")
                         .replace(".tsx", "")
                         .replace(".ts", "")
                         .replace(".js", "")
-                        .replace(/\\/g, "/");
-                    entries[entryKey.slice(1)] = {
+                        .replace(/\\/g, "/")
+                        .replace(/^\//, "");
+                    if (!entryKey || entryKey === "shared") {
+                        return;
+                    }
+                    entries[entryKey] = {
                         import: src,
-                        dependOn: "polyfill-react",
+                        ...(mode === "shared" ? { dependOn: "shared" } : {}),
                     };
                 }
             });
@@ -98,13 +138,16 @@ export class StandalonePack extends WebpackTaskBase {
         };
     }
 
-    private getPlugins(): webpackPluginsType[] {
+    private getPlugins(mode: StandaloneMode, config: any): webpackPluginsType[] {
         const plugins: webpackPluginsType[] = [];
         plugins.push(new MiniCssExtractPlugin({
             filename: "[name].css",
-            // chunkFilename: "[name]-chunk-[id]_[contenthash:8].css",
         }));
-        plugins.push(...sharePlugin.remoteMfPlugin);
+        plugins.push(new StandaloneManifestPlugin({
+            mode,
+            getExportName: (entryKey) => this.getExportName(entryKey, config),
+            requiredGlobals: this.getRequiredGlobals(),
+        }));
         if (this.isAnalyzMode) {
             plugins.push(new BundleAnalyzerPlugin({
                 analyzerMode: this.isDebugMode ? "server" : "disabled",
@@ -115,8 +158,7 @@ export class StandalonePack extends WebpackTaskBase {
         return plugins;
     }
 
-    private getEntryAndOutputConfig(entry): IPartialConf {
-        const config = ConfigHelper.get("standalone", false);
+    private getEntryAndOutputConfig(entry: EntryObject, config: any): IPartialConf {
         const returnedConfig: IPartialConf = {
             entry: {
                 ...entry,
@@ -127,36 +169,27 @@ export class StandalonePack extends WebpackTaskBase {
                 assetModuleFilename: "assets/[name][ext][query]",
             },
         };
-        if (!config) {
-            return returnedConfig;
-        }
-        // returnedConfig.output.library = {
-        //     name: ConfigHelper.getPackageName(),
-        //     type: "assign",
-        // };
-        if (config === true) {
-            // 需要standalone build，但是没有每个入口的配置，则采用output.library的配置
-            const pkgName = ConfigHelper.getPackageName();
-            if (!checkIsLegalIdentifier(pkgName)) {
-                throw new Error(`the value of 'name' field in package.json can't be a illegal js identifier when set 'standalone' field to true in ./config/configure.json `);
+
+        for (const key of Object.keys(returnedConfig.entry)) {
+            if (key === "shared") {
+                continue;
             }
-            returnedConfig.output.library = {
-                name: ConfigHelper.getPackageName(),
-                type: "assign",
-            };
-        } else if (typeof config === "object") {
-            // 进行简单判断，typeof是object就认为是对象
-            const entryKeys = Object.keys(entry);
-            for (let i = 0, len = entryKeys.length; i < len; i++) {
-                const key = entryKeys[i];
-                if (key in config) {
-                    if (!checkIsLegalIdentifier(config[key]["name"])) {
-                        throw new Error(`the value of 'standalone["${key}"]["name"]' field should be a legal js identifier in ./config/configure.json `)
-                    }
-                    // 说明自动获取的standalone entry文件在手动配置的config中存在，则替换entry的配置
-                    // 暂时配置中不支持配置一个entry入口有多个文件，自动获取的entry[key]指定单个文件
-                    (returnedConfig.entry[key] as EntryOptions).library = config[key];
+            const entryOptions = returnedConfig.entry[key] as EntryOptions;
+            if (config === true) {
+                entryOptions.library = {
+                    name: this.getDefaultExportName(key),
+                    type: "assign",
+                };
+                continue;
+            }
+            if (config && typeof config === "object"
+                && !RESERVED_STANDALONE_KEYS.has(key)
+                && config[key]) {
+                const entryConfig = config[key];
+                if (!entryConfig.name || !checkIsLegalIdentifier(entryConfig.name)) {
+                    throw new Error(`the value of 'standalone["${key}"]["name"]' field should be a legal js identifier in ./config/configure.json `);
                 }
+                entryOptions.library = entryConfig;
             }
         }
         return returnedConfig;
@@ -171,31 +204,88 @@ export class StandalonePack extends WebpackTaskBase {
         }
         return [];
     }
-    
+
+    private getRequiredGlobals(): string[] {
+        const config = ConfigHelper.get("standalone.externals", false);
+        if (config && typeof config === "object" && !Array.isArray(config)) {
+            return Object.keys(config);
+        }
+        if (Array.isArray(config)) {
+            return config.flatMap(item => (item && typeof item === "object") ? Object.keys(item) : []);
+        }
+        return [];
+    }
+
+    private getExportName(entryKey: string, config: any): string | undefined {
+        if (config === true) {
+            return this.getDefaultExportName(entryKey);
+        }
+        if (config && typeof config === "object" && !RESERVED_STANDALONE_KEYS.has(entryKey) && config[entryKey]) {
+            return config[entryKey].name;
+        }
+        return undefined;
+    }
+
+    private async writeManifest(
+        entries: EntryObject,
+        mode: StandaloneMode,
+        config: any,
+    ): Promise<void> {
+        const manifest: any = {
+            mode,
+            entries: {},
+            requiredGlobals: this.getRequiredGlobals(),
+        };
+        for (const key of Object.keys(entries)) {
+            if (key === "shared") {
+                continue;
+            }
+            const js = `${key}.js`;
+            const css = `${key}.css`;
+            manifest.entries[key] = {
+                js: fs.existsSync(path.resolve(this.dist, js)) ? js : undefined,
+                css: fs.existsSync(path.resolve(this.dist, css)) ? css : undefined,
+                exportName: this.getExportName(key, config),
+                dependsOn: mode === "shared" ? ["shared.js"] : [],
+            };
+        }
+        if (entries["shared"]) {
+            manifest.shared = {
+                js: fs.existsSync(path.resolve(this.dist, "shared.js")) ? "shared.js" : undefined,
+                css: fs.existsSync(path.resolve(this.dist, "shared.css")) ? "shared.css" : undefined,
+            };
+        }
+        await fs.outputJSON(path.resolve(this.dist, "standalone-manifest.json"), manifest, { spaces: 2 });
+        log.info("standalone-manifest.json", manifest);
+    }
+
     protected async compile(): Promise<void|Error> {
         const shouldStandaloneBuild = ConfigHelper.get("standalone", false);
         if (!shouldStandaloneBuild) {
             return;
         }
         log.info("->", "StandalonePack", HelperTask.taking());
-        const entry: EntryObject = await this.scan();
+        const rawConfig = this.getStandaloneConfig();
+        const config = rawConfig === true ? true : (rawConfig || {});
+        const mode = this.getMode(config);
+        const entry: EntryObject = await this.scan(mode, config);
         if (!entry || Object.keys(entry).length === 0) {
             log.warn(yellow(`${cyan(this.getCmdName())}, scan emtpy entry`));
             return;
         }
         log.info(cyan(this.getCmdName()), "run.entry", entry);
-        const config: Configuration = {
-            ...this.getEntryAndOutputConfig(entry),
+        const finalConfig: Configuration = {
+            ...this.getEntryAndOutputConfig(entry, config),
             externals: this.getExternalConfig(),
             name: this.taskName,
-            plugins: this.getPlugins(),
+            plugins: this.getPlugins(mode, config),
             optimization: {
                 splitChunks: false,
                 ...this.getOptimization(),
             },
-        };
-        log.info(cyan(this.getCmdName()), "pack", config);
-        await super.compile(config);
+        } as Configuration;
+        log.info(cyan(this.getCmdName()), "pack", finalConfig);
+        await super.compile(finalConfig);
     }
 }
 export default StandalonePack;

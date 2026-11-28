@@ -1,7 +1,7 @@
 import { bold, cyan, red, white, yellow } from "colorette";
 import fs from "fs-extra";
 import path from "node:path";
-import os from "node:os";
+import { pathToFileURL } from "node:url";
 import webpack, {
     type Configuration,
     type Stats,
@@ -19,7 +19,7 @@ import HelperTask from "../task/HelperTask.js";
 import Logger from "./Logger.js";
 import TaskBase from "./TaskBase.js";
 
-const log = Logger();
+const log = Logger("WebpackTaskBase");
 const argv:cliArgv = yargs(hideBin(process.argv)).argv as cliArgv;
 const hooksName = "alcor-webpack-task-base";
 
@@ -30,12 +30,11 @@ const taskCuzConfFileNameMap = {
     "ServerApiPack": "api",
     "ServerPack": "server",
 }
-const isWin = /Windows_NT/i.test(os.type());
 
 export class WebpackTaskBase extends TaskBase {
     private helperTask: HelperTask;
-    private static compileQueue = [];
-    private static compileDoneCallback = [];
+    private static compileQueue: any[] = [];
+    private static compileDoneCallback: any[] = [];
     protected index = 0;
     public isHotReload = false;
 
@@ -79,11 +78,14 @@ export class WebpackTaskBase extends TaskBase {
     }
     
     private printCompileResult(stats: Stats): void {
-        const info = stats.toJson();
+        // stats.toJson() without options serializes the entire compilation
+        // (modules/chunks/sources), which is expensive on large builds. Only
+        // pull the error/warning lists.
         if (stats.hasErrors()) {
-            // 有错误
-            this.helperTask.sendMessage(this.getCmdName(), `代码有${info.errors.length}个错误`);
-            info.errors.forEach(error => {
+            const info = stats.toJson({ all: false, errors: true });
+            const errors = info.errors || [];
+            this.helperTask.sendMessage(this.getCmdName(), `代码有${errors.length}个错误`);
+            errors.forEach(error => {
                 log.error([
                     error.moduleName ? white("\n" + error.moduleName) : "",
                     red("\n  " + error.message),
@@ -100,11 +102,10 @@ export class WebpackTaskBase extends TaskBase {
         if (stats.hasWarnings()) {
             // 有警告
             if (this.isDebugMode === true) {
-                const showWarnList = info.warnings.filter(warning => {
+                const info = stats.toJson({ all: false, warnings: true });
+                const warnings = info.warnings || [];
+                const showWarnList = warnings.filter(warning => {
                     return !(
-                        // warning.moduleName
-                        // && /mizar\/server\/utils\/getApis\.js/.test(warning.moduleName)
-                        // && \
                         /dependency\s+is\s+an\s+expression/.test(warning.message)
                     );
                 });
@@ -115,17 +116,17 @@ export class WebpackTaskBase extends TaskBase {
                     ].join(""));
                     log.info(warning);
                 });
-                (info.warnings.length - showWarnList.length) > 0 && this.helperTask.sendMessage(this.getCmdName(), "代码有警告");
+                (warnings.length - showWarnList.length) > 0 && this.helperTask.sendMessage(this.getCmdName(), "代码有警告");
             }
         }
 
         // 完成
         this.helperTask.sendMessage(this.getCmdName(), "编译结束:" + this.count++);
 
-        if (stats) {
+        if (stats && (argv.verbose || argv.debug)) {
             log.info(stats.toString({
-                chunks: argv.verbose,  
-                colors: true 
+                chunks: argv.verbose,
+                colors: true
             }));
         }
     }
@@ -133,26 +134,95 @@ export class WebpackTaskBase extends TaskBase {
     protected compileFinishedCallback(fn) {
         WebpackTaskBase.compileDoneCallback.push(fn);
     }
-    
+
+    /**
+     * webpack treats node_modules as immutable and would keep a stale mizar
+     * after `sync-framework` replaces it. Instead of disabling that
+     * optimization, fold the framework build timestamp into the cache version:
+     * a framework change invalidates the whole cache, which only happens during
+     * local framework development.
+     */
+    private getFrameworkCacheVersion(): string {
+        const latestMtime = (root: string): number => {
+            let latest = 0;
+            const walk = (dir: string, depth: number) => {
+                if (depth > 6) {
+                    return;
+                }
+                let entries: fs.Dirent[];
+                try {
+                    entries = fs.readdirSync(dir, { withFileTypes: true });
+                } catch {
+                    return;
+                }
+                for (const entry of entries) {
+                    const full = path.join(dir, entry.name);
+                    try {
+                        const stat = fs.statSync(full);
+                        latest = Math.max(latest, stat.mtimeMs);
+                        if (entry.isDirectory() && entry.name !== "node_modules") {
+                            walk(full, depth + 1);
+                        }
+                    } catch {
+                        // ignore vanished files
+                    }
+                }
+            };
+            walk(root, 0);
+            return latest;
+        };
+        const mizarMtime = latestMtime(path.resolve("node_modules/mizar"));
+        const alcorMtime = latestMtime(path.resolve("node_modules/alcor/tools"));
+        return `${Math.round(mizarMtime)}-${Math.round(alcorMtime)}`;
+    }
+
+    private getCacheConfig(): any {
+        if (this.isDebugMode) {
+            return { type: "memory" };
+        }
+        const cacheDirectory = path.resolve("node_modules/.cache/alcor", this.taskName);
+        const configFiles = [
+            path.resolve("tsconfig.json"),
+            path.resolve("config/configure.json"),
+            path.resolve("config/app.json"),
+            path.resolve("config/apps.json"),
+        ].filter(file => fs.existsSync(file));
+        return {
+            type: "filesystem",
+            cacheDirectory,
+            version: this.getFrameworkCacheVersion(),
+            name: `alcor-${this.taskName}-${process.env.NODE_ENV || "production"}`,
+            buildDependencies: {
+                config: configFiles,
+            },
+        };
+    }
+
     protected getCompileConfig(config: Configuration): Configuration  {
         const innerConf = merge({}, (/server/i.test(this.taskName) ? serverBase : clientBase)(this.isDebugMode, this.isHotReload), config);
+        if (!innerConf.cache) {
+            innerConf.cache = this.getCacheConfig();
+        }
         return innerConf;
     }
 
     protected async compile(innerConf: webpack.Configuration): Promise<void|Error> {
         let finalConf = this.getCompileConfig(innerConf);
-        let cuzConfigPath = path.resolve(`./webpack.config/${taskCuzConfFileNameMap[this.taskName]}.js`);
+        const cuzConfigPath = path.resolve(`./webpack.config/${taskCuzConfFileNameMap[this.taskName]}.js`);
         if (fs.existsSync(cuzConfigPath)) {
-            cuzConfigPath = (isWin ? "file:///" : "") + path.resolve(`./webpack.config/${taskCuzConfFileNameMap[this.taskName]}.js`);
-            const cuzConf: (conf: Configuration) => Configuration = (await import(cuzConfigPath)).default;
+            // pathToFileURL handles Windows drive letters/backslashes correctly;
+            // a hand-built "file:///" + path string breaks on Windows.
+            const cuzConf: (conf: Configuration) => Configuration =
+                (await import(pathToFileURL(cuzConfigPath).href)).default;
             if (typeof cuzConf === "function") {
                 finalConf = merge(finalConf, cuzConf(finalConf));
             }
         }
-        log.info("compile", { config: JSON.stringify(finalConf) });
+        if (argv.verbose || argv.debug) {
+            log.info("compile", { config: JSON.stringify(finalConf) });
+        }
         return new Promise((resolve, reject) => {
             const compiler = webpack(finalConf);
-            // this.compileContext.compiler = compiler;
             compiler.hooks.invalid.tap(hooksName, (fileName, changeTime) => {
                 this.compileInvalid(fileName, changeTime);
             });
@@ -162,28 +232,8 @@ export class WebpackTaskBase extends TaskBase {
             });
             compiler.hooks.done.tapAsync(hooksName, async (stats: Stats, callback = () => {}) => {
                 log.info(cyan(this.getCmdName()), "done, newhash: ", stats.hash, " , oldhash: ", WebpackTaskBase.compileQueue[this.index].hash);
-                // const prevHash = WebpackTaskBase.compileQueue[this.index].hash;
-                // if (prevHash !== stats.hash) {
                 await this.compileDone(stats);
-                // } else {
-                //     WebpackTaskBase.compileQueue[this.index].state = true;
-                // }
                 callback();
-            });
-            // compiler.hooks.failed.tap(hooksName, error => {
-            //     log.info("++++++", cyan(this.getCmdName()), "failed", error);
-            //     // this.compileDone(stats);
-            // });
-            // compiler.hooks.watchClose.tap(hooksName, () => {
-            //     log.info("++++++", cyan(this.getCmdName()), "watchClose");
-            //     // this.compileDone(stats);
-            // });
-            compiler.close(error => {
-                if (error) {
-                    log.error(red(`${cyan(this.getCmdName())} compile close error: `), error);
-                    return;
-                }
-                log.info(cyan(this.getCmdName()), " compile closed.");
             });
 
             if (this.taskName === "IsomorphicPack" && this.isHotReload) {
@@ -195,16 +245,21 @@ export class WebpackTaskBase extends TaskBase {
                         "Access-Control-Allow-Origin": "*",
                     },
                     hot: true,
-                    // liveReload: true,
                     port: 9000,
                     static: `/${ConfigHelper.getPublicPath()}client`,
                     ...(finalConf.devServer || {})
                 }, compiler);
-                wds.start().then(resolve).catch(reject);
+                wds.start().then(() => {
+                    process.on('exit', () => {
+                        log.warn('hmr server 关闭');
+                        wds.stop();
+                    });
+                    resolve();
+                }).catch(reject);
                 return;
             }
 
-            const compileCallback = async (error: WebpackError|null|undefined, stats: Stats): Promise<void> => {
+            const compileCallback = async (error: WebpackError|null|undefined, stats?: Stats): Promise<void> => {
                 if (error) {
                     this.helperTask.sendMessage(this.getCmdName(), "webpack执行出错");
                     log.error(cyan(this.getCmdName()), ` > ${red(bold("webpack error:"))}`);
@@ -213,13 +268,18 @@ export class WebpackTaskBase extends TaskBase {
                         log.error(error.details);
                     }
                     reject(error);
-                    throw new Error(cyan(this.getCmdName()) + " 运行有错误");
+                    return;
                 }
-                this.printCompileResult(stats);
-                if (this.isAllCompileDone()) {
-                    while (WebpackTaskBase.compileDoneCallback.length) {
-                        await WebpackTaskBase.compileDoneCallback.shift()();
+                try {
+                    stats && this.printCompileResult(stats);
+                    if (this.isAllCompileDone()) {
+                        while (WebpackTaskBase.compileDoneCallback.length) {
+                            await WebpackTaskBase.compileDoneCallback.shift()();
+                        }
                     }
+                } catch (e) {
+                    reject(e);
+                    return;
                 }
                 resolve();
             };
@@ -228,10 +288,19 @@ export class WebpackTaskBase extends TaskBase {
                 this.watcher = compiler.watch({
                     ignored: /[\\/]node_modules[\\/]|[\\/]dist[\\/]|\.d\.ts$|\.js\.map$|\.css\.map$/i,
                     aggregateTimeout: 600,
-                }, compileCallback);
+                }, compileCallback as any);
             } else {
-                compiler.run(async (error?: WebpackError, stats?: Stats): Promise<void> => {
-                    compileCallback(error, stats);
+                compiler.run((error: Error | null, stats?: Stats) => {
+                    compileCallback(error as WebpackError | null | undefined, stats).finally(() => {
+                        // Close only after the compilation settled: closing a
+                        // compiler before run() finishes can drop its cache and
+                        // leave the process with open handles.
+                        compiler.close((closeError) => {
+                            if (closeError) {
+                                log.warn(cyan(this.getCmdName()), "compiler close error", closeError);
+                            }
+                        });
+                    });
                 });
             }
         });

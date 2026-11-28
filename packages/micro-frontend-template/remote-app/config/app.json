@@ -1,5 +1,5 @@
 {
-    "name": "remote-app-template",
+    "name": "micro-demo",
     "port": 8899,
     "cdn": "/",
     "assetsPathPrefix": "static/"
