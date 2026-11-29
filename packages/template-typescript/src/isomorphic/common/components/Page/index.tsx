@@ -4,7 +4,7 @@ import GlobalCart from "../GlobalCart/index";
 
 /**
  * 全站布局：
- * - GlobalCart 用 connectGlobal，跨页面共享一份状态；
+ * - GlobalCart 用 defineGlobalStateful，跨页面共享一份状态；
  * - 页面内容通过 children 渲染。
  */
 export default function Page(props) {

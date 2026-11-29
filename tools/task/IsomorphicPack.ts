@@ -4,6 +4,7 @@ import CssMinimizerPlugin from "css-minimizer-webpack-plugin";
 import fs from "fs-extra";
 import MiniCssExtractPlugin from "mini-css-extract-plugin";
 import path from "node:path";
+import ts from "typescript";
 import TerserJSPlugin from "terser-webpack-plugin";
 import type { Configuration } from "webpack";
 import { BundleAnalyzerPlugin } from "webpack-bundle-analyzer";
@@ -31,26 +32,10 @@ export class IsomorphicPack extends WebpackTaskBase {
         this.dist = path.resolve(`${this.rootPath}${this.globalConfig.clientOutput}`);
     }
 
-    private getAppsConfig(): any[] {
-        const appsFile = path.resolve(this.rootPath, "config/apps.json");
-        if (!fs.existsSync(appsFile)) {
-            return [];
-        }
-        try {
-            const raw = fs.readJSONSync(appsFile);
-            const apps = Array.isArray(raw) ? raw : raw.apps;
-            return Array.isArray(apps) ? apps : [];
-        } catch (e) {
-            log.warn("read config/apps.json failed", e);
-            return [];
-        }
-    }
-
     /**
-     * Each .ts/.tsx file directly under src/isomorphic is an SPA entry; the file
-     * basename is the app/entry name. Subdirectories (pages, routers, common…)
-     * are never entries, so the old src/isomorphic/apps/<app>/index.ts convention
-     * and the entryFile config are no longer needed.
+     * Each .ts/.tsx file directly under src/isomorphic is an Entry; the file
+     * basename is the entry id. Subdirectories (pages, routers, common…) are
+     * never entries.
      */
     private getIsomorphicEntryFiles(): Record<string, string> {
         const dir = path.resolve(this.rootPath, "src/isomorphic");
@@ -71,36 +56,66 @@ export class IsomorphicPack extends WebpackTaskBase {
         return files;
     }
 
+    /**
+     * Read the literal `render` value from `defineEntry({...})`.
+     *
+     * A server-only entry (pure MPA) must not be compiled into a browser
+     * bundle: its pages may import server-only modules, and the browser route
+     * table is built from ServerRoutes instead. The scan is a build-time
+     * metadata read, not a runtime rule.
+     */
+    private getEntryRender(file: string): string | undefined {
+        let code: string;
+        try {
+            code = fs.readFileSync(file, "utf-8");
+        } catch {
+            return undefined;
+        }
+        const source = ts.createSourceFile(
+            file,
+            code,
+            ts.ScriptTarget.Latest,
+            true,
+            /\.tsx$/i.test(file) ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+        );
+        let render: string | undefined;
+        const visit = (node: ts.Node): void => {
+            if (ts.isCallExpression(node)
+                && ts.isIdentifier(node.expression)
+                && node.expression.text === "defineEntry") {
+                const arg = node.arguments[0];
+                if (arg && ts.isObjectLiteralExpression(arg)) {
+                    for (const property of arg.properties) {
+                        if (ts.isPropertyAssignment(property)
+                            && ts.isIdentifier(property.name)
+                            && property.name.text === "render"
+                            && ts.isStringLiteral(property.initializer)) {
+                            render = property.initializer.text;
+                        }
+                    }
+                }
+            }
+            ts.forEachChild(node, visit);
+        };
+        visit(source);
+        return render;
+    }
+
     private getEntries(): Record<string, string | string[]> {
         // No generated module is prepended: remotes are resolved at runtime
         // from window.__REMOTES__ by RemoteBoundary, so an app entry is exactly
         // the user's src/isomorphic/<app>.ts(x).
         const files = this.getIsomorphicEntryFiles();
-        const appByName = new Map<string, any>();
-        for (const app of this.getAppsConfig()) {
-            if (app && app.name) {
-                appByName.set(app.name, app);
-            }
-        }
         const entries: Record<string, string | string[]> = {};
         for (const [name, file] of Object.entries(files)) {
-            const app = appByName.get(name);
-            // Explicitly server-only apps get no browser entry.
-            if (app && app.client === false) {
+            if (this.getEntryRender(file) === "server") {
+                log.info(`entry "${name}" is render: "server"; skip client bundle`);
                 continue;
             }
             entries[name] = file;
         }
-        for (const [name, app] of appByName.entries()) {
-            if (app.client === false) {
-                continue;
-            }
-            if (!files[name]) {
-                log.warn(`app "${name}" has no entry file: expected src/isomorphic/${name}.ts(x)`);
-            }
-        }
         if (Object.keys(entries).length === 0) {
-            log.warn("no entry found: put each SPA entry as src/isomorphic/<app>.ts(x)");
+            log.info("no client entries found; this build is server-only/MPA");
         }
         log.info("IsomorphicPack.entries", entries);
         return entries;
@@ -187,8 +202,16 @@ export class IsomorphicPack extends WebpackTaskBase {
 
     protected async compile(): Promise<void | Error> {
         log.info("->", "IsomorphicPack", HelperTask.taking());
+        const entries = this.getEntries();
+        if (Object.keys(entries).length === 0) {
+            // Pure MPA / server-only project: there is no browser entry and no
+            // loadable-stats.json. The server renders SSR without hydration.
+            log.info("no client entries; skip client build (MPA/server-only)");
+            this.markSkipped();
+            return;
+        }
         const config: Configuration = {
-            entry: this.getEntries(),
+            entry: entries,
             output: {
                 chunkFilename: this.isDebugMode ? "[name]_chunk.js" : "[name]_[contenthash:8].js",
                 publicPath: ConfigHelper.getClientPublicPath(this.isDebugMode),

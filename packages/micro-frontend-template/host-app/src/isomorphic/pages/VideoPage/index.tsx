@@ -1,15 +1,16 @@
+import { defineStateful } from "mizar/iso/defineStateful";
+import { useModuleState } from "mizar/iso/hooks";
 import React from "react";
-import { connect } from "mizar/iso/connect";
 import Page from "../../common/components/Page/index";
 
-/** spa2：basePath /admin，跨 SPA 跳转是整页请求，store 全新。 */
-function VideoPage(props) {
+function VideoPage() {
+    const title = useModuleState((state: any) => state && state.title);
     return (
         <Page>
-            <h1>{props.title}</h1>
+            <h1>{title}</h1>
             <p>这是 spa2，URL 前缀是 /admin。</p>
         </Page>
     );
 }
 
-export default connect()(VideoPage);
+export default defineStateful(VideoPage);

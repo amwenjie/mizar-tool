@@ -14,7 +14,7 @@ import SecretScanPlugin from "../libs/plugins/secret-scan-plugin/index.js";
 import ServerOnlyImportPlugin from "../libs/plugins/server-only-import-plugin/index.js";
 import { getCssModuleMode, shouldSourceModuled, } from "../libs/Utils.js";
 import base from "./base.js";
-import { getConnectInjectRule } from "./connect-inject.js";
+import { getStatefulInjectRule } from "./stateful-inject.js";
 
 function getCssLoaders(isDebugMode: boolean, extraLoaders: any[] = []): webpackRulesType[] {
     const loaders: webpackRulesType[] = [{
@@ -63,7 +63,7 @@ function getCssLoaders(isDebugMode: boolean, extraLoaders: any[] = []): webpackR
 function getRules(isDebugMode: boolean): webpackRulesType[] {
     const rules: webpackRulesType[] = [];
 
-    rules.push(getConnectInjectRule());
+    rules.push(getStatefulInjectRule());
     // if (isDebugMode) {
     //     rules.push({
     //         test: /\.(?:css|less|s[ac]ss)$/i,
@@ -139,22 +139,14 @@ export default function clientBase(isDebugMode: boolean, isHotReload = false): C
     return merge(base(isDebugMode), {
         externals: [({ context, request }, callback) => {
             const isServerRequest = /[\\/]server[\\/]/i.test(request);
-            const fromMizarRuntime = /[\\/]node_modules[\\/]mizar[\\/]/i.test(context || "");
-            const isAppServerImport = isServerRequest && !fromMizarRuntime;
             const isServerConfigImport = /[\\/]config[\\/](?:app|apps|configure)\.json$/i.test(request);
-            if (isAppServerImport || isServerConfigImport) {
+            if (isServerRequest || isServerConfigImport) {
                 throw new Error(
                     `[client-externals] client bundle must not import server-only module: ${request} ` +
                     `(from ${context}). Move it to src/server or use a server-only app/router.`,
                 );
             }
-            // mizar's own isomorphic fetch.ts intentionally references server
-            // helpers; they are replaced with an empty module on the client.
-            if ((isServerRequest && fromMizarRuntime) || request === "node-mocks-http") {
-                callback(null, "''");
-            } else {
-                callback();
-            }
+            callback();
         }],
         module: {
             rules: getRules(isDebugMode),

@@ -1,13 +1,16 @@
+import { defineStateful } from "mizar/iso/defineStateful";
+import { useModuleState } from "mizar/iso/hooks";
 import React from "react";
-import { connect } from "mizar/iso/connect";
 import Page from "../../common/components/Page/index";
 import Counter from "../../common/components/Counter/index";
 
-function Home(props) {
+function Home() {
+    const title = useModuleState((state: any) => state && state.title);
+    const message = useModuleState((state: any) => state && state.message);
     return (
         <Page>
-            <h1>{props.title}</h1>
-            <p>{props.message}</p>
+            <h1>{title}</h1>
+            <p>{message}</p>
             <Counter />
             <p><a href="/lazy">去按需加载页面</a></p>
         </Page>
@@ -22,4 +25,4 @@ Home.getInitialData = async function getInitialData(initFetch) {
     };
 };
 
-export default connect()(Home);
+export default defineStateful(Home);

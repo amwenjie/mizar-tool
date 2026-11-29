@@ -25,14 +25,12 @@ let projectName;
 
 function getDependencies() {
     return Object.keys({
-        "mizar": "~2.1.0",
+        "mizar": "~3.0.0",
         "react": "~18.3.1",
         "react-dom": "~18.3.1",
-        "react-redux": "~9.1.2",
         "react-router": "~6.26.2",
         "react-router-dom": "~6.26.2",
         "redux": "~5.0.1",
-        "redux-thunk": "~3.1.0",
         "tslib": "~2.7.0"
     }).sort();
 }

@@ -36,7 +36,7 @@ export class ModuleFederatePack extends WebpackTaskBase {
             ...(packageJson.peerDependencies || {}),
         };
         const peerVersions: Record<string, string> = {};
-        for (const name of ["react", "react-dom", "react-redux", "redux"]) {
+        for (const name of ["react", "react-dom", "redux"]) {
             if (all[name]) {
                 peerVersions[name] = all[name];
             }
@@ -82,7 +82,7 @@ export class ModuleFederatePack extends WebpackTaskBase {
         const { version, peerVersions } = this.getPackageInfo();
         const config: Configuration = {
             entry: {
-                "index": path.resolve("./src/federate/index"),
+                "index": path.resolve(import.meta.dirname, "../libs/entry/federate-entry.js"),
             },
             output: {
                 publicPath: "auto",

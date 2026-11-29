@@ -1,18 +1,15 @@
+import { defineStateful } from "mizar/iso/defineStateful";
+import { useModuleState, useModuleDispatch } from "mizar/iso/hooks";
 import React from "react";
-import { connect } from "mizar/iso/connect";
 
-/**
- * 微应用组件示例（页面作用域）：
- * - host 在 ArticleDetail 中使用时 slice 为 ArticleDetail.micro_demo.Counting；
- * - host 在另一个页面使用时是另一份 slice；
- * - getInitialData 的请求会由 host 绑定到远程 apiBase。
- */
-function Counting(props) {
+function Counting() {
+    const count = useModuleState((state: any) => state && state.count);
+    const dispatch = useModuleDispatch();
     return (
         <div>
-            <span>micro counting: {props.count}</span>
-            <button type="button" onClick={() => props.dispatch({ type: "countingAdd" })}>+</button>
-            <button type="button" onClick={() => props.dispatch({ type: "countingMinus" })}>-</button>
+            <span>micro counting: {count}</span>
+            <button type="button" onClick={() => dispatch({ type: "countingAdd" })}>+</button>
+            <button type="button" onClick={() => dispatch({ type: "countingMinus" })}>-</button>
         </div>
     );
 }
@@ -25,4 +22,4 @@ Counting.getInitialData = async function getInitialData(initFetch) {
     };
 };
 
-export default connect()(Counting);
+export default defineStateful(Counting);

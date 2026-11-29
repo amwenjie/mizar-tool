@@ -1,4 +1,4 @@
-import { bootstrap } from "mizar/iso/bootstrap";
+import { defineEntry } from "mizar/iso/entry";
 import routers from "./routers/spa1";
 
-bootstrap(routers, { appId: "spa1" })();
+export default defineEntry({ routes: routers });

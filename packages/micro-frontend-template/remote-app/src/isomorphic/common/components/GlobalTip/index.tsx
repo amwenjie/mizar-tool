@@ -1,15 +1,14 @@
+import { defineGlobalStateful } from "mizar/iso/defineStateful";
+import { useModuleState, useModuleDispatch } from "mizar/iso/hooks";
 import React from "react";
-import { connectGlobal } from "mizar/iso/connect";
 
-/**
- * 微应用跨页面组件示例：
- * host 中的 key 为 __global.<remoteName>.GlobalTip，跨页面保留。
- */
-function GlobalTip(props) {
+function GlobalTip() {
+    const count = useModuleState((state: any) => state && state.count);
+    const dispatch = useModuleDispatch();
     return (
-        <span style={{ marginLeft: 12 }}>
-            global tip: {props.count}
-            <button type="button" onClick={() => props.dispatch({ type: "globalTipAdd" })}>+</button>
+        <span>
+            global tip: {count}
+            <button type="button" onClick={() => dispatch({ type: "globalTipAdd" })}>+</button>
         </span>
     );
 }
@@ -18,4 +17,4 @@ GlobalTip.getInitialData = async function getInitialData() {
     return { count: 0 };
 };
 
-export default connectGlobal()(GlobalTip);
+export default defineGlobalStateful(GlobalTip);

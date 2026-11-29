@@ -16,7 +16,7 @@ import getGlobalConfig, {
 import Logger from "../libs/Logger.js";
 import { shouldSourceModuled, } from "../libs/Utils.js";
 import { WebpackTaskBase } from "../libs/WebpackTaskBase.js";
-import { getConnectInjectRule } from "../config/connect-inject.js";
+import { getStatefulInjectRule } from "../config/stateful-inject.js";
 import { HelperTask } from "./HelperTask.js";
 import RunServer from "./RunServer.js";
 const log = Logger("ServerPack");
@@ -82,7 +82,7 @@ export class ServerPack extends WebpackTaskBase {
 
     private getRules(isDebugMode: boolean): webpackRulesType[] {
         const rules: webpackRulesType[] = [];
-        rules.push(getConnectInjectRule());
+        rules.push(getStatefulInjectRule());
         rules.push({
             test: /\.css$/i,
             use: this.getCssLoaders(isDebugMode),

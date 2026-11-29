@@ -76,6 +76,19 @@ export class WebpackTaskBase extends TaskBase {
         const result = WebpackTaskBase.compileQueue.every(context => context && context.state === true);
         return result;
     }
+
+    /**
+     * Mark this task as complete without running webpack. Used when a task is
+     * intentionally a no-op (e.g. a pure MPA has no client entries), so the
+     * shared compile queue still converges and done-callbacks can run.
+     */
+    protected markSkipped(): void {
+        const context = WebpackTaskBase.compileQueue[this.index];
+        if (context) {
+            context.state = true;
+            context.hash = "skipped";
+        }
+    }
     
     private printCompileResult(stats: Stats): void {
         // stats.toJson() without options serializes the entire compilation
@@ -185,7 +198,6 @@ export class WebpackTaskBase extends TaskBase {
             path.resolve("tsconfig.json"),
             path.resolve("config/configure.json"),
             path.resolve("config/app.json"),
-            path.resolve("config/apps.json"),
         ].filter(file => fs.existsSync(file));
         return {
             type: "filesystem",

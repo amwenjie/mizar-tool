@@ -104,6 +104,10 @@ function getRules(): webpackRulesType[] {
         test: /\.tsx?$/i,
         use: [
             loadableBabelLoader,
+            // Runs after ts-loader (loaders execute right-to-left) and injects
+            // the entry id into defineEntry({...}) for src/isomorphic/*.ts(x).
+            // This is build metadata, not a user-facing app name.
+            { loader: "entry-id-inject-loader" },
             {
                 loader: "ts-loader",
                 // Type checking runs once, through TypeCheckTask (tsc --noEmit).

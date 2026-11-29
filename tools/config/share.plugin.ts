@@ -18,17 +18,14 @@ const mfNameEmptypErrMsg = "the value of 'federation[\"name\"]' can't be empty w
 
 /**
  * These are the dependencies whose MODULE IDENTITY must be shared between the
- * host and a remote container. react-redux is the important one: a remote
- * `connect()` must see the host Provider's ReactReduxContext. React/ReactDOM are
- * already required; redux and the router are shared because a remote component
- * may legitimately use them.
+ * host and a remote container. React/ReactDOM are required; redux and the
+ * router are shared because a remote component may legitimately use them.
  *
  * Sharing is added automatically: users keep configuring only remotes/exposes.
  */
 const AUTO_SHARED = [
     "react",
     "react-dom",
-    "react-redux",
     "redux",
     "react-router",
     "react-router-dom",
@@ -124,7 +121,7 @@ const moduleFederationConfig: ModuleFederationPluginOptions = ConfigHelper.get("
 const mergedShared = moduleFederationConfig
     ? withDefaults((moduleFederationConfig as any).shared)
     : {};
-// The app's own client entry imports react/react-redux synchronously, so its
+// The app's own client entry imports react/react-dom synchronously, so its
 // share-scope provider must be eager. A remote container's expose chunks are
 // loaded after container.init and must NOT bundle the provider eagerly.
 const hostShared = setEager(mergedShared, true);

@@ -1,19 +1,17 @@
-import React from "react";
-import { connect } from "mizar/iso/connect";
+import { defineStateful } from "mizar/iso/defineStateful";
+import { useModuleState } from "mizar/iso/hooks";
 import { RemoteBoundary } from "mizar/iso/components/RemoteBoundary";
+import React from "react";
 import Page from "../../common/components/Page/index";
 
-/**
- * 第二个使用同一个 remote expose 的页面：
- * slice 为 RemotePage.micro_demo.Counting，和 Home.micro_demo.Counting 独立。
- */
-function RemotePage(props) {
+function RemotePage() {
+    const title = useModuleState((state: any) => state && state.title);
     return (
         <Page>
-            <h1>{props.title}</h1>
+            <h1>{title}</h1>
             <RemoteBoundary module="micro_demo/counting" name="micro_demo" />
         </Page>
     );
 }
 
-export default connect()(RemotePage);
+export default defineStateful(RemotePage);
